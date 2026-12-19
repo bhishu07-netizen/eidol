@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="EIDOL">
+<meta name="theme-color" content="#0d0c0b">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/favicon.ico">
+<title>EIDOL</title>
+<link rel="stylesheet" href="/fonts.css">
+<link rel="stylesheet" href="style.css">
+<script src="vendor/marked.min.js"></script>
+<script src="vendor/purify.min.js"></script>
+</head>
+<body>
+<div class="shell">
+
+  <aside class="side">
+    <div class="brand"><span class="dot" aria-hidden="true"></span><span id="name">EIDOL</span><em>a presence</em></div>
+    <button id="newChat" class="newchat" type="button" title="Clear this screen. EIDOL still remembers what matters.">+ New chat</button>
+    <div class="chatlist-title">Chats</div>
+    <div id="chatList" class="chatlist"></div>
+    <nav class="tabs" aria-label="Sections">
+      <button data-tab="memory">Memory</button>
+    </nav>
+    <div class="side-foot">
+      <span id="chipPresence" class="chip">—</span>
+      <span id="chipBody" class="chip off" title="ESP32 body">no body</span>
+      <div class="row">
+        <button id="muteBtn" class="chip btn" title="Mute: EIDOL stops listening and speaking">mute</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <div class="modelbox">
+        <label for="modelSelect" class="fine">Model</label>
+        <select id="modelSelect" aria-label="Choose the model"></select>
+        <div id="hwHint" class="fine hwhint"></div>
+        <span id="chipBrain" class="chip" title="Which brain is thinking">—</span>
+      </div>
+      <span id="state" class="state idle">resting</span>
+    </header>
+    <div id="pullBar" class="pullbar hidden"><span id="pullText"></span><div class="bar"><i id="pullFill"></i></div></div>
+
+    <section id="tab-talk" class="tab on">
+      <div id="log" class="threads"></div>
+      <div class="dock">
+        <div id="live" class="live"></div>
+        <div id="attached" class="attached hidden"></div>
+        <form id="form" class="composer">
+          <input id="fileIn" type="file" multiple hidden accept=".txt,.md,.py,.js,.ts,.json,.csv,.html,.css,.pdf,.docx,.png,.jpg,.jpeg,.webp,.gif">
+          <button type="button" id="attachBtn" class="icon" title="Attach a file (text, code, PDF, Word or image)" aria-label="Attach a file">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <textarea id="input" rows="1" placeholder="Message EIDOL…" aria-label="Message"></textarea>
+          <div class="actions">
+            <button type="button" id="pttBtn" class="icon" title="Hold to talk (or hold space)" aria-label="Hold to talk">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+            </button>
+            <button type="button" id="wakeBtn" class="pill-sm" title="Listen for its name">wake</button>
+            <button type="button" id="stopBtn" class="pill-sm danger hidden">stop</button>
+            <button type="submit" class="send" title="Send" aria-label="Send">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 4l7 7-1.4 1.4L13 7.8V20h-2V7.8L6.4 12.4 5 11z"/></svg>
+            </button>
+          </div>
+        </form>
+        <p class="fine foot">Enter sends · Shift+Enter for a new line · hold <kbd>space</kbd> or the mic to talk · say “<span id="wakeWord">eidol</span>, …” after wake</p>
+      </div>
+    </section>
+
+    <section id="tab-memory" class="tab scroll">
+      <div class="scrollwrap">
+        <div class="card">
+          <div class="eyebrow">Instructions for EIDOL</div>
+          <p class="fine">How you want it to reply, in every chat. For example: "keep answers short", "reply in Hinglish",
+            "explain with simple examples", "no emojis". These override its defaults.</p>
+          <textarea id="instrText" rows="4" maxlength="2000" aria-label="Instructions for EIDOL"
+            placeholder="Optional. e.g. Keep answers short. Reply in Hinglish. Use emojis sparingly."></textarea>
+          <div class="row"><button id="instrSave" class="pill accent">save instructions</button><span id="instrMsg" class="fine"></span></div>
+        </div>
+
+        <div class="card">
+          <div class="eyebrow">What EIDOL remembers</div>
+          <p class="fine">Only what you tell it, or ask it to remember in a chat. Nothing is recorded in the background.
+            You can add a fact yourself, or remove any line below.</p>
+          <form id="memForm" class="memadd">
+            <input id="memInput" type="text" maxlength="400" placeholder="e.g. My DBMS viva is on Friday at 10" aria-label="New memory">
+            <button type="submit" class="pill accent">remember</button>
+          </form>
+          <ul id="memList" class="obs"></ul>
+        </div>
+
+        <div class="card">
+          <div class="eyebrow">Your devices</div>
+          <div id="devPair" class="fine"></div>
+          <div id="devList" class="brains"></div>
+        </div>
+
+        <div class="card">
+          <div class="eyebrow">Privacy</div>
+          <p class="fine">Your chats and memories live in <code>data/</code> on your home computer (<span id="homeOs">—</span>) and nowhere else.
+            To erase everything, delete the <code>data/</code> folder while EIDOL is closed.
+            If you pick a free cloud brain (Auto) in the Model menu, your messages also go to that provider.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>

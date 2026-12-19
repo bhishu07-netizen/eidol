@@ -1,0 +1,9 @@
+flask>=3.0
+pillow>=10
+# GPU build of PyTorch (NVIDIA): install with the index below, see README-image.md
+# torch --index-url https://download.pytorch.org/whl/cu121
+torch>=2.2
+diffusers>=0.30
+transformers>=4.41
+accelerate>=0.30
+safetensors>=0.4

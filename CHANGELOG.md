@@ -1,0 +1,34 @@
+# EIDOL changelog
+
+## v16.1 (19 Dec 2026): replies in seconds
+
+**Before:** on an RTX 3050 4 GB laptop a reply could take 2 to 3 minutes, and nothing showed until it was done.
+**After:** replies start appearing (and being spoken) within seconds, word by word.
+
+- **Streaming:** the local brain and every cloud brain now stream. The chat shows the reply as it's written, and
+  EIDOL starts speaking the first paragraph while the rest is still coming.
+- **GPU kept for the brain:** Whisper (`WHISPER_DEVICE=auto`) and the memory-search model (`EMBED_ON_GPU=false`)
+  use the CPU unless the GPU has 6 GB or more, so the brain stays 100% on the GPU.
+- **Prompt cache:** the system prompt and tool list no longer change between messages (time, current app and
+  recalled memories now ride on your message), so Ollama reuses its cache instead of re-reading ~3,000 tokens.
+- **Warm start:** the brain is loaded and its prompt pre-read when EIDOL starts; `KEEP_ALIVE=2h` keeps it loaded.
+- **Fits 4 GB:** default `CONTEXT=6144` (was 8192); the start scripts turn on Ollama flash attention and q8 cache.
+  Every call uses the same context size, so Ollama never reloads the model between calls.
+- **History that fits:** old chat is trimmed to fit the context window, and long tool outputs from earlier turns
+  are shortened, instead of Ollama silently cutting the start of the prompt.
+- **Memory search can't hold a reply:** skipped for small talk, and capped at `RECALL_BUDGET_MS=1500`.
+- **Auto (free cloud) is cloud-first with a quick fallback:** fastest providers first (`CLOUD_ORDER`), 4 s to
+  connect and 15 s to start answering, failing providers rested for 2 min to 1 hour, then the local brain.
+  A provider that breaks mid-reply is cleared from the screen before the next one answers.
+- **Fixes:** Mistral now accepts EIDOL's tool calls (9-character ids). Picking Auto no longer shows
+  "model auto isn't downloaded". Provider models can be changed with `<NAME>_MODEL` in `.env`.
+- **Speed test:** `speedtest.bat` / `speedtest.command` / `speedtest.sh` prints time to first word and total time
+  for the local brain (cold and warm, with how much of it is on the GPU), each cloud brain with a key, memory
+  search and Whisper, plus plain-language advice. Reports are saved in `data/`.
+- **Wording:** README, start window, the app's privacy card and EIDOL's own prompt now say clearly that it's local
+  by default and that a cloud brain, if you pick one, sends your messages to that provider.
+- **Upgrading:** the start scripts add new settings from `.env.example` to your existing `.env` and keep your values.
+  If your old `.env` says `CONTEXT=8192`, change it to `6144` (or let the speed test tell you if 8192 fits).
+
+## v16 (13 Dec 2026)
+Free cloud brains (Auto), agent tools with approval, Whisper voice + wake word, Mirror, iPad pairing, ESP32 body.

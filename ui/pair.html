@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0a09">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<title>Pair with EIDOL</title>
+<link rel="stylesheet" href="/fonts.css">
+<style>
+  :root { --bg: #0b0a09; --text: #ebe5d9; --muted: #8d867a; --line: rgba(232,226,214,.16); --ember: #f2b56b; --bad: #e6826f; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { background: var(--bg); color: var(--text); font-family: Inter, -apple-system, system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(50% 40% at 50% 35%, rgba(242,181,107,.10), transparent 70%); }
+  main { width: 100%; max-width: 380px; text-align: center; position: relative; }
+  h1 { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; font-size: 40px; letter-spacing: .32em; margin-left: .32em; }
+  .sub { font-family: "Instrument Serif", Georgia, serif; font-style: italic; color: var(--muted); font-size: 18px; margin-top: 2px; }
+  p { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 28px 0 18px; }
+  input { width: 100%; font-size: 34px; letter-spacing: .5em; text-align: center; padding: 14px 10px 14px 24px; border-radius: 14px;
+    background: #151311; border: 1px solid var(--line); color: var(--text); outline: none; font-variant-numeric: tabular-nums; }
+  input:focus { border-color: var(--ember); }
+  button { margin-top: 16px; width: 100%; padding: 14px; border-radius: 99px; border: none; background: var(--ember); color: var(--bg);
+    font-size: 16px; font-family: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  .err { color: var(--bad); font-size: 13px; min-height: 20px; margin-top: 12px; }
+  .fine { font-size: 12px; color: #5b554d; margin-top: 26px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<main>
+  <h1>EIDOL</h1>
+  <div class="sub">a presence</div>
+  <p>Enter the 6-digit pairing code shown on your computer<br>(in the terminal window, or EIDOL's Mirror tab).</p>
+  <form id="f">
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" autofocus>
+    <button id="go" type="submit">pair this device</button>
+  </form>
+  <div id="err" class="err"></div>
+  <div class="fine">This device will be able to talk to EIDOL while it's on your Wi-Fi.<br>
+    You can revoke it anytime from the computer.</div>
+</main>
+<script src="/pair.js"></script>
+</body>
+</html>
