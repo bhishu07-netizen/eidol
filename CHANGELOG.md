@@ -1,5 +1,24 @@
 # EIDOL changelog
 
+## v16.2 (19 Dec 2026): the EIDOL Memory look
+
+**Before:** a dark chat window with a sidebar.
+**After:** the same look as the EIDOL Memory site: pearl lilac background, a live liquid-chrome orb, serif headlines,
+mono labels and a glass chat panel. Everything from v16.1 works as before, including word-by-word streaming.
+
+- **The orb is EIDOL's state.** It ripples with your voice while listening, its warm core glows while thinking or
+  using a tool, and it pulses violet while speaking. Hold the orb (or the mic button, or Space) to talk.
+  It's drawn by a small WebGL shader at reduced resolution, pauses when the tab is hidden, and falls back to a
+  CSS orb if WebGL is off. No library, no network.
+- **One screen, no page scroll.** Only the chat and the Memory list scroll. Checked at 1536x864, 1366x768,
+  iPad (820x1180) and phone (390x844). On phones and iPads the orb becomes a small header above the chat.
+- **Chats** sit as pills across the top of the panel (the open one stays in view), with New chat beside them.
+- **Fonts:** Cormorant Garamond, Figtree and JetBrains Mono, all self-hosted in `ui/fonts` (SIL OFL). Nothing is
+  loaded from Google or any CDN.
+- **New icons:** the chrome orb on lilac for the tab, the iPad home screen and the app manifest. The pairing page
+  matches the new look.
+- **Fix:** pressing Space in the Memory "remember" box no longer starts push-to-talk (spaces were being dropped).
+
 ## v16.1 (19 Dec 2026): replies in seconds
 
 **Before:** on an RTX 3050 4 GB laptop a reply could take 2 to 3 minutes, and nothing showed until it was done.

@@ -7,6 +7,7 @@ let mode = "idle";                    // idle | listening | thinking | working |
 let active = false, awaitingCommand = false, pushToTalk = false, speaking = false, busy = false;
 let muted = false, paused = false, pendingApproval = null;
 let LOCAL = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);   // on the home computer itself?
+const ORB = (window.EIDOL_STATE = window.EIDOL_STATE || { mode: "idle", level: 0 });   // read by orb.js (the chrome presence)
 
 function toast(msg, ms = 5000) {
   const t = $("toast"); t.textContent = msg; t.classList.remove("hidden");
@@ -19,8 +20,8 @@ const fmtMin = (secs) => { const m = Math.round(secs / 60); return m >= 60 ? `${
 const STATE_WORDS = { idle: "resting", listening: "listening", thinking: "thinking", working: "working",
   speaking: "speaking", attention: "has something for you", waiting: "waiting for you", muted: "muted", error: "something's wrong" };
 function setMode(m, label) {
-  mode = m;
-  $("state").className = "state " + m;
+  mode = m; ORB.mode = m; document.body.dataset.mode = m;
+  $("state").className = "state mono " + m;
   $("state").textContent = label || (m === "idle" && active ? `say “${WAKE}”` : STATE_WORDS[m] || m);
   const bodyMode = m === "listening" ? "listening" : "idle";
   if (setMode._last !== bodyMode) { setMode._last = bodyMode; api("/api/ui_state", { mode: bodyMode }).catch(() => {}); }
@@ -143,7 +144,7 @@ const convs = new Map();          // id -> { id, title, box }
 const running = new Set();        // chat ids that are still answering
 let curConv = "main", log = null;
 const emptyHTML = () => `<div class="empty"><h1>What's on your mind?</h1>
-  <p>Everything runs on this computer. Nothing is sent to a company.</p>
+  <p>It thinks on this computer. A cloud brain is used only if you pick one in the Model menu.</p>
   <div class="suggest">
     <button type="button" data-say="What do you remember about me?">What do you remember about me?</button>
     <button type="button" data-say="Help me plan the next two hours. Ask me what matters first.">Plan my next two hours</button>
@@ -172,6 +173,11 @@ function renderChatList() {
     b.querySelector(".ct").textContent = c.title; b.onclick = () => switchConv(c.id);
     b.querySelector(".cdel").onclick = (e) => { e.stopPropagation(); deleteChat(c.id); };
     list.appendChild(b);
+  }
+  const on = list.querySelector(".chatitem.on");   // keep the open chat visible in the chats strip
+  if (on) {
+    const x = on.offsetLeft - list.offsetLeft;
+    if (x < list.scrollLeft || x + on.offsetWidth > list.scrollLeft + list.clientWidth - 32) list.scrollLeft = Math.max(0, x - 12);
   }
 }
 async function deleteChat(id) {
@@ -637,7 +643,7 @@ const vadOn = () => active && !muted && !speaking && !pushToTalk && (!busy || pe
 function onAudio(e) {
   const data = new Float32Array(e.inputBuffer.getChannelData(0)), dur = data.length / ac.sampleRate;
   let sum = 0; for (let i = 0; i < data.length; i++) sum += data[i] * data[i];
-  const rms = Math.sqrt(sum / data.length); micLevel = Math.min(1, rms * 12);
+  const rms = Math.sqrt(sum / data.length); micLevel = Math.min(1, rms * 12); ORB.level = micLevel;
   if (pushToTalk) { pttChunks.push(data); return; }
   if (!vadOn()) { inSpeech = false; utter = []; preroll = []; loudFrames = 0; return; }
   const thr = Math.max(0.012, noiseFloor * 3);
@@ -718,12 +724,22 @@ function pttEnd() {
     sendAudio(chunks, "ptt");
   }, 250);
 }
-const typing = () => ["input", "twinInput"].includes(document.activeElement?.id) || document.activeElement?.tagName === "TEXTAREA";
+// v16.2: any text field counts as typing, so Space types a space there (it used to start push-to-talk in Memory's input)
+const typing = () => { const a = document.activeElement; return !!a && (["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName) || a.isContentEditable); };
 document.addEventListener("keydown", e => { if (e.code === "Space" && !typing() && !e.repeat) { e.preventDefault(); pttStart(); } });
 document.addEventListener("keyup", e => { if (e.code === "Space" && !typing()) { e.preventDefault(); pttEnd(); } });
 const pttBtn = $("pttBtn");
 pttBtn.addEventListener("pointerdown", e => { e.preventDefault(); pttBtn.classList.add("live-on"); pttStart(); });
 ["pointerup", "pointerleave", "pointercancel"].forEach(ev => pttBtn.addEventListener(ev, () => { pttBtn.classList.remove("live-on"); pttEnd(); }));
+// v16.2: hold the chrome orb to talk, the same as the mic button
+const orbBtn = $("orbBtn");
+if (orbBtn) {
+  orbBtn.addEventListener("pointerdown", e => { e.preventDefault(); orbBtn.setPointerCapture?.(e.pointerId); pttBtn.classList.add("live-on"); pttStart(); });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach(ev => orbBtn.addEventListener(ev, () => { pttBtn.classList.remove("live-on"); pttEnd(); }));
+  orbBtn.addEventListener("contextmenu", e => e.preventDefault());
+  orbBtn.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && !e.repeat) { e.preventDefault(); e.stopPropagation(); pttStart(); } });
+  orbBtn.addEventListener("keyup", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); pttEnd(); } });
+}
 
 function chime(freq = 880) {
   try {

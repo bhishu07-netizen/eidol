@@ -5,38 +5,47 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#0b0a09">
+<meta name="theme-color" content="#efe9f3">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>Pair with EIDOL</title>
 <link rel="stylesheet" href="/fonts.css">
 <style>
-  :root { --bg: #0b0a09; --text: #ebe5d9; --muted: #8d867a; --line: rgba(232,226,214,.16); --ember: #f2b56b; --bad: #e6826f; }
+  :root { --bg: #efe9f3; --ink: #1d1826; --ink-2: #3d3550; --muted: #8a7f9e; --line: rgba(29,24,38,.12); --violet: #6b5bd6; --bad: #c2452d; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; }
-  body { background: var(--bg); color: var(--text); font-family: Inter, -apple-system, system-ui, sans-serif;
-    display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
-  body::before { content: ""; position: fixed; inset: 0; pointer-events: none;
-    background: radial-gradient(50% 40% at 50% 35%, rgba(242,181,107,.10), transparent 70%); }
-  main { width: 100%; max-width: 380px; text-align: center; position: relative; }
-  h1 { font-family: "Instrument Serif", Georgia, serif; font-weight: 400; font-size: 40px; letter-spacing: .32em; margin-left: .32em; }
-  .sub { font-family: "Instrument Serif", Georgia, serif; font-style: italic; color: var(--muted); font-size: 18px; margin-top: 2px; }
-  p { color: var(--muted); font-size: 14px; line-height: 1.6; margin: 28px 0 18px; }
-  input { width: 100%; font-size: 34px; letter-spacing: .5em; text-align: center; padding: 14px 10px 14px 24px; border-radius: 14px;
-    background: #151311; border: 1px solid var(--line); color: var(--text); outline: none; font-variant-numeric: tabular-nums; }
-  input:focus { border-color: var(--ember); }
-  button { margin-top: 16px; width: 100%; padding: 14px; border-radius: 99px; border: none; background: var(--ember); color: var(--bg);
-    font-size: 16px; font-family: inherit; cursor: pointer; }
-  button:disabled { opacity: .5; }
+  body { background: var(--bg); color: var(--ink); font-family: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased;
+    display: flex; align-items: center; justify-content: center; padding: 24px 16px; overflow: hidden; }
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+    background: radial-gradient(55% 60% at 12% 8%, #ddd3f2 0%, transparent 70%), radial-gradient(50% 55% at 88% 92%, #f6d8e5 0%, transparent 72%), var(--bg); }
+  main { width: 100%; max-width: 400px; text-align: center; padding: 34px 28px 28px; border-radius: 28px; background: rgba(250,247,252,.82);
+    border: 1px solid rgba(255,255,255,.9); box-shadow: 0 40px 80px -50px rgba(60,40,90,.45), inset 0 1px 0 rgba(255,255,255,.9); }
+  .orb { width: 88px; height: 88px; margin: 0 auto 18px; border-radius: 46% 54% 50% 50% / 52% 48% 52% 48%;
+    background: radial-gradient(circle at 34% 28%, #fff 0 6%, #e8e1f4 18%, #b9acd6 44%, #3d3550 70%, #1d1826 86%);
+    box-shadow: inset -10px -14px 22px rgba(255,140,90,.35), inset 6px 8px 18px rgba(255,255,255,.6), 0 18px 30px -18px rgba(60,40,90,.6);
+    animation: morph 9s ease-in-out infinite; }
+  @keyframes morph { 50% { border-radius: 54% 46% 44% 56% / 46% 56% 44% 54%; } }
+  h1 { font-weight: 600; font-size: 15px; letter-spacing: .36em; margin-left: .36em; }
+  .sub { font-family: "Cormorant Garamond", Georgia, serif; font-style: italic; font-weight: 300; color: var(--muted); font-size: 30px; line-height: 1.1; margin-top: 4px; }
+  p { color: var(--ink-2); font-size: 14px; line-height: 1.6; margin: 18px 0 18px; }
+  input { width: 100%; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 30px; letter-spacing: .45em; text-align: center; padding: 12px 10px 12px 22px; border-radius: 18px;
+    background: rgba(255,255,255,.75); border: 1px solid var(--line); color: var(--ink); outline: none; font-variant-numeric: tabular-nums; }
+  input:focus { border-color: rgba(107,91,214,.5); box-shadow: 0 0 0 4px rgba(107,91,214,.1); }
+  button { margin-top: 14px; width: 100%; height: 50px; border-radius: 99px; border: none; background: var(--ink); color: #f6f2fa;
+    font-size: 15px; font-weight: 500; font-family: inherit; cursor: pointer; transition: transform .4s cubic-bezier(.22,1,.36,1); }
+  button:hover { transform: translateY(-2px); background: #000; }
+  button:disabled { opacity: .5; transform: none; }
+  :focus-visible { outline: 2px solid var(--violet); outline-offset: 3px; }
   .err { color: var(--bad); font-size: 13px; min-height: 20px; margin-top: 12px; }
-  .fine { font-size: 12px; color: #5b554d; margin-top: 26px; line-height: 1.6; }
+  .fine { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-top: 18px; line-height: 1.7; }
 </style>
 </head>
 <body>
 <main>
+  <div class="orb" aria-hidden="true"></div>
   <h1>EIDOL</h1>
   <div class="sub">a presence</div>
-  <p>Enter the 6-digit pairing code shown on your computer<br>(in the terminal window, or EIDOL's Mirror tab).</p>
+  <p>Enter the 6-digit pairing code shown on your computer<br>(in the terminal window, or EIDOL's Memory tab under Your devices).</p>
   <form id="f">
     <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" autofocus>
     <button id="go" type="submit">pair this device</button>

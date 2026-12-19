@@ -4,8 +4,8 @@
  "description": "A presence, not an application.",
  "start_url": "/",
  "display": "standalone",
- "background_color": "#0b0a09",
- "theme_color": "#0b0a09",
+ "background_color": "#efe9f3",
+ "theme_color": "#efe9f3",
  "icons": [
   {
    "src": "/icon-192.png",

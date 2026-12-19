@@ -798,7 +798,7 @@ if __name__ == "__main__":
     if lan:
         threading.Thread(target=_serve_https, daemon=True).start()
         print(f"\n  iPad / phone / other laptop (same Wi-Fi):  https://{ip}:{SECURE_PORT}")
-        print(f"  Pairing code: {devices.pairing_code()}   (also shown in the Mirror tab)")
+        print(f"  Pairing code: {devices.pairing_code()}   (also in the Memory tab, under Your devices)")
         print(f"  ESP32 body settings →  EIDOL_HOST \"{ip}\"   EIDOL_PORT {PORT}   EIDOL_TOKEN \"{BODY_TOKEN}\"")
     print("\n  Close this window (or Ctrl+C) to put it to sleep.\n")
     if env_bool("OPEN_BROWSER", True):

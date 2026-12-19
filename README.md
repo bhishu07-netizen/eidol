@@ -8,6 +8,8 @@ speaks up only when something is worth saying, and gets retrained on your own li
 - **Local by default.** The brain, ears, eyes and memory all run on your own computer, with no API keys.
   Free cloud brains are **optional**: they're only used if you add a free key to `.env` *and* pick them in the Model menu.
 - **Fast (v16.1).** Replies stream in word by word and start within seconds, even on a 4 GB laptop GPU.
+- **Looks the part (v16.2).** Pearl lilac, a live liquid-chrome orb that shows what EIDOL is doing, and a glass chat
+  panel, all on one screen. Fonts are self-hosted, so nothing loads from Google.
 - **It can't be bricked, sold or acquired.** There is no server to shut down. Everything it knows is in `data/`.
 - **It becomes you.** Your conversations, corrections and writing turn into a fine-tuned brain (`eidol-me:vN`).
 - **Runs anywhere.** Windows 10/11 (Intel or AMD Ryzen), macOS (Apple Silicon or Intel), Linux.
