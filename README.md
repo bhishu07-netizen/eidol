@@ -215,4 +215,8 @@ If EIDOL ever becomes a public product with accounts, payments or uploads, the n
 
 ---
 
+## License
+
+MIT. See [LICENSE](LICENSE). Bundled fonts and `ui/vendor` libraries keep their own licenses (in `ui/fonts/` and the file headers).
+
 Built by Bhishu, with coding help from Claude (Anthropic).
