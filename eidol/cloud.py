@@ -30,9 +30,11 @@ PROVIDERS = [
      "model": "meta-llama/llama-3.3-70b-instruct:free", "cap": 45},
     {"id": "mistral", "label": "Mistral", "url": "https://api.mistral.ai/v1", "key": "MISTRAL_API_KEY",
      "model": "mistral-small-latest", "cap": 400},
+    {"id": "nvidia", "label": "NVIDIA NIM", "url": "https://integrate.api.nvidia.com/v1", "key": "NVIDIA_API_KEY",
+     "model": "meta/llama-3.3-70b-instruct", "cap": 400},
 ]
 # Fastest first: Groq and Cerebras usually start answering in well under a second.
-DEFAULT_ORDER = ["groq", "cerebras", "gemini", "mistral", "openrouter"]
+DEFAULT_ORDER = ["groq", "cerebras", "gemini", "nvidia", "mistral", "openrouter"]
 USAGE_FILE = DATA / "cloud_usage.json"
 _lock = threading.Lock()
 _rest: dict[str, float] = {}       # provider id -> time until which it's skipped (after a failure)
