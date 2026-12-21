@@ -1,5 +1,22 @@
 # EIDOL changelog
 
+## v16.3 (21 Dec 2026): build mode, parts 1 and 2
+
+**Before:** asking EIDOL to build something gave one long agent run you couldn't follow.
+**After:** "let's build a to-do app" gives a clear plan in its own project folder, and pressing Start building
+runs it step by step while the plan card shows each file, command and result live.
+
+- **Part 1, the plan:** spotted from "let's build / build me / make me a … app", Hinglish like "… app banate hain",
+  `/build …`, or the new **build** switch. The plan is 4 to 8 steps, saved to `data/builds/` and as `PLAN.md` in a new
+  folder under `EIDOL-Builds` (setting: `BUILDS_DIR`). Questions like "how do I build a website?" stay normal chat.
+- **Part 2, watch it build:** one fresh, short conversation per step with a smaller tool list (fast on 4 GB),
+  live step status, file and command rows, the brain's words as a quiet live line, a progress bar, and the orb label
+  "step 2 of 4". Stop works between actions; Continue picks up at the first unfinished step.
+- **Project-only file tools:** `write_project_file` and `edit_project_file` can't leave the build's folder (no `../`,
+  no outside absolute paths, no symlinks out, no `.git`), so they don't ask each time. Commands still ask first.
+- **Chats remember builds:** after a restart the plan cards come back in the chat.
+- Normal chat is unchanged: its tool list and prompt are the same, so its prompt cache and speed are the same.
+
 ## v16.2 (19 Dec 2026): the EIDOL Memory look
 
 **Before:** a dark chat window with a sidebar.

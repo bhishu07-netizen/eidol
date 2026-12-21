@@ -85,6 +85,7 @@
           </button>
           <textarea id="input" rows="1" placeholder="Message EIDOL…" aria-label="Message"></textarea>
           <div class="actions">
+            <button type="button" id="buildBtn" class="pill-sm" aria-pressed="false" title="Build mode: EIDOL plans a project as a checklist, then builds it step by step while you watch">build</button>
             <button type="button" id="wakeBtn" class="pill-sm" title="Listen for its name">wake</button>
             <button type="button" id="stopBtn" class="pill-sm danger hidden">stop</button>
             <button type="button" id="pttBtn" class="mic" title="Hold to talk (or hold space)" aria-label="Hold to talk">
@@ -96,7 +97,7 @@
             </button>
           </div>
         </form>
-        <p class="fine foot mono">Enter sends &middot; Shift+Enter new line &middot; hold <kbd>space</kbd> to talk &middot; after wake, say “<span id="wakeWord">eidol</span>, …”</p>
+        <p class="fine foot mono">Enter sends &middot; hold <kbd>space</kbd> to talk &middot; say “let's build …” for build mode &middot; after wake, say “<span id="wakeWord">eidol</span>, …”</p>
       </div>
     </section>
 

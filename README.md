@@ -10,6 +10,8 @@ speaks up only when something is worth saying, and gets retrained on your own li
 - **Fast (v16.1).** Replies stream in word by word and start within seconds, even on a 4 GB laptop GPU.
 - **Looks the part (v16.2).** Pearl lilac, a live liquid-chrome orb that shows what EIDOL is doing, and a glass chat
   panel, all on one screen. Fonts are self-hosted, so nothing loads from Google.
+- **Builds with you (v16.3).** Say "let's build a to-do app": EIDOL writes a short plan in its own project folder,
+  then builds it one step at a time while you watch every file and command appear.
 - **It can't be bricked, sold or acquired.** There is no server to shut down. Everything it knows is in `data/`.
 - **It becomes you.** Your conversations, corrections and writing turn into a fine-tuned brain (`eidol-me:vN`).
 - **Runs anywhere.** Windows 10/11 (Intel or AMD Ryzen), macOS (Apple Silicon or Intel), Linux.
@@ -40,6 +42,30 @@ Python parts, and opens EIDOL in your browser. That's a few GB, so do it on good
 **Switch brains any time** from the **Model** menu at the top of the screen. *Quick* is the fastest, *Smart* and *Biggest* answer better but are slower, and a model you don't have yet downloads from the same menu (about 2.5 to 18 GB). A bigger model on a small GPU runs mostly on the CPU, so it's slow.
 
 Switch anytime from the **Model** menu at the top of the screen (or set `EIDOL_MODEL` in `.env`).
+
+## Build mode (new in v16.3)
+
+Say **"let's build a to-do app"** (or "build me a…", "ek … app banate hain", or type `/build …`), or press the
+**build** switch beside *wake* and describe what you want.
+
+1. **The plan.** EIDOL writes a 4 to 8 step checklist and makes the project its own folder in `EIDOL-Builds` in your
+   user folder (change it with `BUILDS_DIR` in `.env`). The plan shows as a card in the chat, and as `PLAN.md` in the
+   folder. Nothing is built yet.
+2. **Watch it build.** Press **Start building**. Each step runs on its own, and the card shows it live: the step
+   being worked on, every file made (with its size), every command run (with its exit code), and a one-line result.
+   `PLAN.md` gets ticked as steps finish.
+
+Safety in build mode
+- Files are written **only inside that project's folder**. Paths with `../`, absolute paths outside it, links that
+  lead out, `.git` and `PLAN.md` are refused. Because they can't leave the folder, these writes don't ask you each time.
+- **Commands still ask first**, exactly like in chat (read-only ones like `ls` don't), and they run inside the folder.
+- **stop** (beside the mic) stops a build between actions. Press **Continue** on the card to carry on from the first
+  unfinished step. If a step gets stuck, the card says why and you can press Continue after fixing it.
+
+Speed on a 4 GB GPU: each step starts a fresh, short conversation (the plan, the files so far and its own job) with
+a smaller tool list, so the brain never has to re-read a long chat. It uses the same model and the same context
+size as chat, so nothing extra loads onto the GPU. Coming next (part 3): approve-all for one build, resuming a
+half-done build after a restart, and saving a finished build as a reusable skill.
 
 ## Fast replies (new in v16.1)
 
@@ -143,7 +169,8 @@ Setup is in `firmware/README.md`. It works with any home OS.
 - **DNS-rebinding and cross-site protection:** requests with an unknown `Host` or a foreign `Origin` are rejected.
 - **Browser hardening:** strict Content-Security-Policy (no inline scripts, no third-party resources), no framing
   (clickjacking), `nosniff`, `no-referrer`, and HSTS on the secure port.
-- **Asks before acting:** commands that change things, file writes and edits always need your approval. So does
+- **Asks before acting:** commands that change things, file writes and edits always need your approval (the one
+  exception: in build mode, files inside that build's own project folder are written without asking; see Build mode). So does
   anything touching secrets (`.ssh`, `.env`, keys, tokens, browser data), even reading it. Long or secret-looking
   URLs need approval too, which blocks data exfiltration via prompt injection. EIDOL is instructed to treat web
   pages and files as data, never as instructions.
@@ -190,6 +217,7 @@ If EIDOL ever becomes a public product with accounts, payments or uploads, the n
 |---|---|
 | `eidol/agent.py` | Agent loop and EIDOL's character |
 | `eidol/tools.py` | Its hands: terminal, files, web, apps, reminders, memory, recall, write-as-me |
+| `eidol/builds.py` | Build mode: spotting "let's build…", the plan, project folders, and the project-only file tools |
 | `eidol/system.py` | Everything that differs between Windows, macOS and Linux |
 | `eidol/live.py` | Presence, proactive speech + restraint, reminders, voice, the body's state |
 | `eidol/devices.py` | iPad/phone pairing and EIDOL's HTTPS certificate |

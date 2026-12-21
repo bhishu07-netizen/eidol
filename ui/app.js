@@ -201,7 +201,15 @@ async function restoreChats() {
     let full = { messages: [] };
     try { full = await (await fetch(`/api/chats/${encodeURIComponent(ch.id)}`)).json(); } catch {}
     const empty = c.box.querySelector(".empty"); if (empty) empty.remove();
-    full.messages.forEach(m => m.role === "user" ? addUser(m.text, c.box) : addReply(m.text, m.turn || null, c.box, NAME, false, m.t || Date.now()));
+    for (const m of full.messages) {
+      if (m.role === "user") { addUser(m.text, c.box); continue; }
+      if (m.build) {                                     // a build turn: its plan card, then the short reply
+        const card = placeBuildSlot(m.build, c);
+        fetch(`/api/builds/${encodeURIComponent(m.build)}`).then(r => r.ok ? r.json() : null)
+          .then(j => { if (j && j.build) renderBuild(j.build, c, card); else card.remove(); }).catch(() => card.remove());
+        addReply(m.text.split(/\n\s*\n/)[0], m.turn || null, c.box, NAME, false, m.t || Date.now());
+      } else addReply(m.text, m.turn || null, c.box, NAME, false, m.t || Date.now());
+    }
   }
   const last = j.chats.length ? j.chats[j.chats.length - 1].id : "main";
   switchConv(last);
@@ -444,19 +452,37 @@ async function speak(text) {
 function stopSpeaking() { api("/api/speak/stop", {}).catch(() => {}); if ("speechSynthesis" in window) speechSynthesis.cancel(); }
 
 // ======================= the agent =======================
+let buildMode = false;            // v16.3: the Build switch beside wake. "/build …" and "let's build …" also work.
 async function ask(text, shown) {
   text = (text || "").trim();
   if (!text) return;
   const id = curConv, c = convs.get(id);
   if (running.has(id)) return toast(`${NAME} is still answering this chat. Press stop, or start another chat.`, 3500);
   if (c.title === "New chat" || c.title === "Chat") c.title = (shown || text).split("\n")[0].slice(0, 32);
-  running.add(id); syncRunning();
+  const body = { text, conv: id };
+  if (buildMode) { body.mode = "build"; setBuildMode(false); }
   log = c.box; addUser(shown || text);
+  await streamTurn("/api/chat", body, c);
+}
+
+// Start (or continue) a planned build: EIDOL does the steps and the plan card shows each one live.
+async function runBuild(buildId, convId) {
+  const c = convs.get(convId) || convs.get(curConv);
+  if (running.has(c.id)) return toast(`${NAME} is busy in this chat. Press stop first.`, 3500);
+  const rec = buildCards.get(buildId), b = rec && rec.b;
+  if (b) { log = c.box; addUser((b.steps.some(s => s.status === "done") ? "Continue building " : "Start building ") + b.title); }
+  await streamTurn("/api/build/run", { id: buildId, conv: c.id }, c);
+}
+
+// Send one request and follow its event stream until the reply is final.
+async function streamTurn(path, body, c) {
+  const id = c.id;
+  running.add(id); syncRunning();
   if (id === curConv) { $("live").textContent = ""; setMode("thinking"); }
-  const out = { finalText: null, turnId: null, errText: null, timing: null, spoken: null, speaking: null };
+  const out = { finalText: null, turnId: null, errText: null, timing: null, spoken: null, speaking: null, buildId: null, seq: ++turnSeq };
   dropLive(c);
   try {
-    const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, conv: id }) });
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!r.ok || !r.body) { const j = await r.json().catch(() => ({})); throw new Error(j.error || "server error"); }
     const reader = r.body.getReader(), dec = new TextDecoder();
     let buf = "";
@@ -480,19 +506,27 @@ async function ask(text, shown) {
     const m = document.createElement("div"); m.className = "msg err"; m.textContent = out.errText; c.box.appendChild(m); scroll(c.box);
     if (id === curConv) { setMode("error"); speak(out.errText.split(". ")[0]); }
   } else if (out.finalText) {
-    addReply(out.finalText, out.turnId, log, NAME, false, Date.now(), out.timing);
+    // a build turn: the plan card already shows the checklist, so the bubble keeps only the short spoken part
+    const shownText = out.buildId ? out.finalText.split(/\n\s*\n/)[0] : out.finalText;
+    addReply(shownText, out.turnId, log, NAME, false, Date.now(), out.timing);
     if (out.speaking) await out.speaking;                       // already started speaking while it streamed
     if (id === curConv && spokenPart(out.finalText) !== out.spoken) await speak(out.finalText);
   }
   if (id === curConv && mode !== "error") setMode(muted ? "muted" : "idle");
   syncRunning();
+  refreshBuildCards();
 }
 
 // One event from a chat's stream. Only the visible chat shows its live state; every chat keeps its own thread.
 function handleEvent(ev, c, out) {
   const visible = c.id === curConv;
   log = c.box;
-  if (ev.type === "status") { if (visible) setMode(ev.state, ev.state === "working" ? `using ${String(ev.tool || "").replace("_", " ")}` : null); }
+  if (ev.type === "status") { if (visible) setMode(ev.state, ev.label || (ev.state === "working" ? `using ${String(ev.tool || "").replace("_", " ")}` : null)); }
+  else if (ev.type === "build_plan") { renderBuild(ev.build, c, null, out.seq); }
+  else if (ev.type === "build_step") { buildStep(ev); }
+  else if (ev.type === "build_say") { buildSay(ev); }
+  else if (ev.type === "tool" && ev.build) { buildToolStart(ev); }
+  else if (ev.type === "tool_done" && ev.step) { buildToolDone(ev); }
   else if (ev.type === "step") dropLive(c);
   else if (ev.type === "delta") {
     liveBubble(c); c.liveText += ev.text;
@@ -511,11 +545,147 @@ function handleEvent(ev, c, out) {
     addApproval(ev); if (pendingApproval) pendingApproval.conv = c.id;
   }
   else if (ev.type === "approval_done" && pendingApproval && pendingApproval.id === ev.id) decide(ev.ok);
-  else if (ev.type === "final") { out.finalText = ev.text; out.turnId = ev.turn_id; out.timing = ev.timing || null; }
+  else if (ev.type === "final") { out.finalText = ev.text; out.turnId = ev.turn_id; out.timing = ev.timing || null; out.buildId = ev.build_id || null; }
   else if (ev.type === "error") out.errText = ev.text;
   log = convs.get(curConv).box;
 }
 $("stopBtn").onclick = () => { api("/api/stop", { conv: curConv }); stopSpeaking(); };
+
+// ======================= build mode: the live plan card =======================
+// One card per build. A build can show up more than once in a chat (planned, then built); the newest card is live.
+const buildCards = new Map();      // build id -> { el, b, conv }
+const BSTATE = { planned: "planned", building: "building", done: "built", stopped: "stopped", stuck: "needs you" };
+const SDOT = { todo: "", doing: "", done: "✓", failed: "!" };
+const AICON = { file: "✎", edit: "✎", command: "⌘", read: "▤", web: "◍", denied: "✕", other: "·" };
+function placeBuildSlot(id, c, seq = 0) {
+  const el = document.createElement("div"); el.className = "build"; el.dataset.id = id;
+  const empty = c.box.querySelector(".empty"); if (empty) empty.remove();
+  c.box.appendChild(el);
+  const prev = buildCards.get(id);
+  if (prev && prev.el !== el) { prev.el.classList.add("past"); if (prev.b) renderBuild(prev.b, c, prev.el); }
+  buildCards.set(id, { el, b: null, conv: c.id, seq });
+  return el;
+}
+let turnSeq = 0;
+// slot: an existing card element to fill (restoring a chat). seq: which turn the event came from, so a build that
+// starts in a later turn gets a fresh live card at the bottom and the earlier one folds into a one-line record.
+function renderBuild(b, c, slot, seq) {
+  let rec = buildCards.get(b.id);
+  if (slot) { if (!rec || rec.el !== slot) rec = { el: slot, b: null, conv: c.id, seq: 0 }; }
+  else if (!rec || rec.seq !== seq) { placeBuildSlot(b.id, c, seq); rec = buildCards.get(b.id); }
+  rec.b = b; rec.conv = c.id;
+  const el = rec.el, total = b.steps.length, done = b.steps.filter(s => s.status === "done").length;
+  el.className = "build st-" + b.status + (el.classList.contains("past") ? " past" : "");
+  el.innerHTML = `
+    <div class="b-head"><span class="b-eye mono">Build mode</span><span class="b-state chip"></span></div>
+    <h3 class="b-title"></h3>
+    <p class="b-goal fine"></p>
+    <div class="b-meta"><button type="button" class="b-folder mono" title="Open the project folder"></button><span class="b-stack mono muted"></span></div>
+    <div class="b-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}"><i style="width:${total ? 100 * done / total : 0}%"></i></div>
+    <ol class="b-steps"></ol>
+    <div class="row b-actions"></div>`;
+  el.querySelector(".b-state").textContent = BSTATE[b.status] || b.status;
+  el.querySelector(".b-title").textContent = b.title;
+  el.querySelector(".b-goal").textContent = b.goal;
+  el.querySelector(".b-folder").textContent = b.folder;
+  el.querySelector(".b-folder").onclick = () => openBuildFolder(b.id);
+  el.querySelector(".b-stack").textContent = b.stack || "";
+  const ol = el.querySelector(".b-steps");
+  b.steps.forEach(s => {
+    const li = document.createElement("li"); li.className = "b-step " + s.status; li.dataset.n = s.n;
+    li.innerHTML = `<span class="s-dot" aria-hidden="true"></span><div class="s-main"><div class="s-title"><span class="s-n mono"></span><span class="s-t"></span></div>
+      <div class="s-detail"></div><div class="s-note"></div><div class="s-say mono"></div><ul class="s-acts"></ul></div>`;
+    li.querySelector(".s-dot").textContent = SDOT[s.status] || "";
+    li.querySelector(".s-n").textContent = String(s.n).padStart(2, "0");
+    li.querySelector(".s-t").textContent = s.title;
+    li.querySelector(".s-detail").textContent = s.detail || "";
+    li.querySelector(".s-note").textContent = s.note ? (s.status === "done" ? s.note : "⚠ " + s.note) : "";
+    (s.activity || []).forEach(a => addActivity(li, a));
+    ol.appendChild(li);
+  });
+  const acts = el.querySelector(".b-actions"), busyHere = running.has(rec.conv);
+  if (!el.classList.contains("past")) {
+    if (b.status === "planned") acts.innerHTML = `<button type="button" class="pill accent b-go">Start building</button><span class="fine">${total} steps · files go only in this folder · commands still ask you first</span>`;
+    else if (b.status === "stopped" || b.status === "stuck") acts.innerHTML = `<button type="button" class="pill accent b-go">Continue</button><span class="fine">${done} of ${total} done</span>`;
+    else if (b.status === "building") acts.innerHTML = `<span class="fine b-live">${done} of ${total} done · watch each step below · stop is beside the mic</span>`;
+    else if (b.status === "done") acts.innerHTML = `<button type="button" class="pill b-open">Open folder</button><span class="fine">${total} of ${total} done</span>`;
+  }
+  const go = acts.querySelector(".b-go");
+  if (go) { go.disabled = busyHere; go.onclick = () => { go.disabled = true; runBuild(b.id, rec.conv); }; }
+  const op = acts.querySelector(".b-open"); if (op) op.onclick = () => openBuildFolder(b.id);
+  if (c.id === curConv) scroll(c.box);
+}
+function refreshBuildCards() {
+  for (const rec of buildCards.values()) {
+    const go = rec.el.querySelector(".b-go"); if (go) go.disabled = running.has(rec.conv);
+  }
+}
+async function openBuildFolder(id) {
+  if (!LOCAL) return toast("Open the folder on the home computer.", 3500);
+  const j = await (await api("/api/build/open", { id })).json().catch(() => ({}));
+  if (j.error) toast(j.error, 5000);
+}
+function stepEl(id, n) { const rec = buildCards.get(id); return rec ? rec.el.querySelector(`.b-step[data-n="${n}"]`) : null; }
+function addActivity(li, a) {
+  const ul = li.querySelector(".s-acts"), row = document.createElement("li");
+  row.className = "act " + (a.ok === false ? "bad" : a.ok === null ? "run" : "ok");
+  row.innerHTML = `<span class="a-ico"></span><span class="a-label"></span><span class="a-detail"></span>`;
+  row.querySelector(".a-ico").textContent = AICON[a.kind] || "·";
+  row.querySelector(".a-label").textContent = a.label || "";
+  row.querySelector(".a-detail").textContent = a.detail || "";
+  ul.appendChild(row); return row;
+}
+function buildStep(ev) {
+  const rec = buildCards.get(ev.id); if (!rec || !rec.b) return;
+  const s = rec.b.steps.find(x => x.n === ev.n); if (!s) return;
+  s.status = ev.status; s.note = ev.note || "";
+  if (ev.status === "doing") s.activity = [];
+  if (ev.status === "doing" && rec.b.status !== "building") rec.b.status = "building";
+  const li = stepEl(ev.id, ev.n); if (!li) return;
+  li.className = "b-step " + ev.status;
+  li.querySelector(".s-dot").textContent = SDOT[ev.status] || "";
+  li.querySelector(".s-note").textContent = s.note ? (ev.status === "done" ? s.note : "⚠ " + s.note) : "";
+  if (ev.status === "doing") { li.querySelector(".s-acts").innerHTML = ""; li.querySelector(".s-say").textContent = ""; }
+  else li.querySelector(".s-say").textContent = "";
+  const total = rec.b.steps.length, done = rec.b.steps.filter(x => x.status === "done").length;
+  rec.el.querySelector(".b-prog i").style.width = `${100 * done / total}%`;
+  rec.el.querySelector(".b-prog").setAttribute("aria-valuenow", done);
+  const live = rec.el.querySelector(".b-live"); if (live) live.textContent = `${done} of ${total} done · now on step ${ev.n}`;
+  if (ev.status === "doing") li.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+function buildSay(ev) {   // what the brain writes while it works on a step, shown as one quiet live line
+  const li = stepEl(ev.id, ev.n); if (!li) return;
+  const el = li.querySelector(".s-say");
+  el._t = ev.reset ? "" : ((el._t || "") + (ev.text || "")).slice(-400);
+  el.textContent = el._t.replace(/\s+/g, " ").trim().slice(-160);
+}
+const pendingActs = {};
+function buildToolStart(ev) {
+  const li = stepEl(ev.build, ev.step); if (!li) return;
+  const a = ev.args || {};
+  const kind = { write_project_file: "file", edit_project_file: "edit", run_command: "command", read_file: "read",
+    list_dir: "read", web_search: "web", fetch_url: "web" }[ev.name] || "other";
+  const label = a.path || a.command || a.query || a.url || ev.name;
+  const verb = { file: "writing", edit: "editing", command: "running", read: "reading", web: "looking up", other: "using" }[kind];
+  pendingActs[ev.id] = addActivity(li, { kind, label, detail: verb + "…", ok: null });
+  li.querySelector(".s-say").textContent = ""; li.querySelector(".s-say")._t = "";
+  const box = li.closest(".thread"); if (box && box === log) scroll(box);
+}
+function buildToolDone(ev) {
+  const row = pendingActs[ev.id]; delete pendingActs[ev.id];
+  const a = ev.activity || { ok: ev.ok, detail: ev.ok ? "done" : "failed" };
+  if (!row) return;
+  row.className = "act " + (a.ok === false ? "bad" : "ok");
+  if (a.label) row.querySelector(".a-label").textContent = a.label;
+  row.querySelector(".a-detail").textContent = a.detail || "";
+  if (ev.preview && a.kind === "command") row.title = ev.preview.slice(0, 800);
+}
+function setBuildMode(on) {
+  buildMode = on; const b = $("buildBtn");
+  b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+  $("input").placeholder = on ? "What should I build? e.g. a to-do app with add, tick and delete" : `Talk to ${NAME}…`;
+}
+$("buildBtn").onclick = () => { setBuildMode(!buildMode); $("input").focus(); };
 
 const input = $("input");
 function autosize(t) { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; }

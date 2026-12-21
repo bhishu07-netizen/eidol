@@ -34,7 +34,7 @@ def _write(chat: dict) -> None:
     os.replace(tmp, _path(chat["id"]))      # atomic: a crash never leaves half a file
 
 
-def append(chat_id: str, user_text: str, reply: str, turn_id: str = "") -> None:
+def append(chat_id: str, user_text: str, reply: str, turn_id: str = "", build_id: str = "") -> None:
     with _lock:
         c = load(chat_id)
         if not c["title"]:
@@ -42,6 +42,8 @@ def append(chat_id: str, user_text: str, reply: str, turn_id: str = "") -> None:
         now = int(time.time() * 1000)
         c["messages"] += [{"role": "user", "text": user_text, "t": now},
                           {"role": "assistant", "text": reply, "t": now, "turn": turn_id}]
+        if build_id:                         # a build-mode turn: the app shows its live plan card again
+            c["messages"][-1]["build"] = build_id
         c["messages"] = c["messages"][-MAX_MESSAGES:]
         c["updated"] = time.time()
         _write(c)

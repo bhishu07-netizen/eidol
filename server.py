@@ -16,7 +16,7 @@ import webbrowser
 from flask import Flask, Response, abort, jsonify, redirect, request, send_from_directory
 from werkzeug.utils import secure_filename
 
-from eidol import brain, chats, devices, ears, system
+from eidol import brain, builds, chats, devices, ears, system
 from eidol.config import DATA, DAYS, ROOT, env, env_bool, env_int, name, state, update_state, user_name
 from eidol.live import body, bus, clients, presence, proactive, set_muted, voice
 from eidol.live import muted as is_muted
@@ -35,13 +35,13 @@ SECURE_PORT = env_int("SECURE_PORT", 7778)
 COOKIE = "eidol_device"
 
 try:
-    from eidol.agent import Agent
+    from eidol.agent import BUSY_TEXT, Agent
     agent = Agent()
     agent.brain.messages = chats.history_for_brain("main")   # the main chat picks up where it left off
     BOOT_ERROR = None
     body.agent_busy = agent.busy
 except Exception as e:  # noqa: BLE001
-    agent, BOOT_ERROR = None, str(e)
+    agent, BOOT_ERROR, BUSY_TEXT = None, str(e), ""
 
 TOKEN_FILE = DATA / "body_token.txt"
 if not TOKEN_FILE.exists():
@@ -68,7 +68,7 @@ def allowed_hosts() -> set[str]:
 
 _pair_fails: dict[str, list[float]] = {}
 _hits: dict[str, list[float]] = {}
-RATE_LIMITED = {"/api/chat": 30, "/api/twin": 30, "/api/transcribe": 60, "/api/speak": 60,
+RATE_LIMITED = {"/api/chat": 30, "/api/build/run": 20, "/api/build/open": 20, "/api/twin": 30, "/api/transcribe": 60, "/api/speak": 60,
                 "/api/mirror/reflect": 6, "/api/proactive/test": 6}   # requests per minute, per device
 
 
@@ -80,7 +80,7 @@ def rate_limited() -> bool:
     recent = [t for t in _hits.get(key, []) if now - t < 60]
     _hits[key] = recent + [now]
     return len(recent) >= lim
-REMOTE_ACTIVITY = ("/api/chat", "/api/twin", "/api/transcribe", "/api/ui_state", "/api/speak")
+REMOTE_ACTIVITY = ("/api/chat", "/api/build/run", "/api/twin", "/api/transcribe", "/api/ui_state", "/api/speak")
 
 
 def is_local() -> bool:
@@ -273,16 +273,9 @@ def _sse(gen):
     return Response(gen, mimetype="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-@app.post("/api/chat")
-def chat():
-    if agent is None:
-        return jsonify({"error": BOOT_ERROR}), 500
-    d = request.json or {}
-    text = clean_text(d.get("text"))
-    if not text:
-        return jsonify({"error": "Empty message."}), 400
-    key = _chat_key(d.get("conv"))
-    a = agent_for(key)
+def _stream_turn(key: str, user_text: str, job):
+    """Run one agent job in the background and stream its events to the app. The finished turn is saved
+    to the chat on disk (with its build id, if it was a build), so it survives a restart."""
     q: queue.Queue = queue.Queue()
     replies: list = []
 
@@ -292,12 +285,14 @@ def chat():
         q.put({"type": kind, **data})
 
     def work():
-        a.run(text, emit)
-        last = replies[-1] if replies else {}
-        reply = last.get("text", "")
-        if reply and not reply.startswith("Hold on, I'm still"):
-            chats.append(key, text, reply, last.get("turn_id") or "")   # saved to disk, survives a restart
-        q.put(None)
+        try:
+            job(emit)
+        finally:
+            last = replies[-1] if replies else {}
+            reply = last.get("text", "")
+            if reply and reply != BUSY_TEXT:
+                chats.append(key, user_text, reply, last.get("turn_id") or "", last.get("build_id") or "")
+            q.put(None)
 
     threading.Thread(target=work, daemon=True).start()
 
@@ -312,6 +307,61 @@ def chat():
                 break
             yield "data: " + json.dumps(item) + "\n\n"
     return _sse(stream())
+
+
+@app.post("/api/chat")
+def chat():
+    if agent is None:
+        return jsonify({"error": BOOT_ERROR}), 500
+    d = request.json or {}
+    text = clean_text(d.get("text"))
+    if not text:
+        return jsonify({"error": "Empty message."}), 400
+    key = _chat_key(d.get("conv"))
+    a = agent_for(key)
+    build = d.get("mode") == "build"            # the Build switch in the app; "/build …" and "let's build …" work too
+    return _stream_turn(key, text, lambda emit: a.run(text, emit, build=build))
+
+
+# ---------------- build mode ----------------
+def _build_or_404(build_id) -> dict:
+    try:
+        b = builds.load(str(build_id or ""))
+    except ValueError:
+        b = None
+    if not b:
+        abort(404)
+    return b
+
+
+@app.post("/api/build/run")
+def build_run():
+    """Build mode, part 2: do the plan's steps, streaming each file, command and result."""
+    if agent is None:
+        return jsonify({"error": BOOT_ERROR}), 500
+    d = request.json or {}
+    b = _build_or_404(d.get("id"))
+    key = _chat_key(d.get("conv"))
+    a = agent_for(key)
+    label = ("Continue building " if any(s["status"] == "done" for s in b["steps"]) else "Start building ") + b["title"]
+    return _stream_turn(key, label, lambda emit: a.run_build(b["id"], emit))
+
+
+@app.get("/api/builds/<build_id>")
+def build_get(build_id):
+    return jsonify({"build": builds.public(_build_or_404(build_id))})
+
+
+@app.post("/api/build/open")
+def build_open():
+    if not is_local():
+        return jsonify({"error": "Open the folder from the home computer."}), 403
+    b = _build_or_404((request.json or {}).get("id"))
+    folder = Path(b["folder"])
+    if not folder.is_dir():
+        return jsonify({"error": "That folder isn't there any more."}), 404
+    system.open_path(folder)
+    return jsonify({"ok": True})
 
 
 @app.post("/api/twin")
@@ -783,6 +833,7 @@ if __name__ == "__main__":
     from eidol import __version__
     print(f"\n  {name()} v{__version__} is awake at {url}")
     print(f"  Home: {system.os_label()} · brain {brain.active_model()}  ({'ready' if ok else err})")
+    print(f"  Build mode: say \"let's build a …\". Projects go in {builds.builds_dir()}")
     from eidol import cloud as _cloud
     if brain.is_cloud(brain.active_model()):
         print(f"  Brain: free cloud ({', '.join(c['label'] for c in _cloud.enabled()) or 'no keys yet'}),"

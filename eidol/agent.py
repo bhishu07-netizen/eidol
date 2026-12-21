@@ -8,7 +8,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import system
+from . import builds, system
 from . import tools as T
 from . import brain as B
 from .brain import BrainOffline, LocalBrain, Result
@@ -132,6 +132,9 @@ def quick_recall(text: str, budget: float | None = None) -> list[dict]:
         return []
 
 
+BUSY_TEXT = "Hold on, I'm still on the last thing. Hit STOP if you want me to drop it."
+
+
 class Agent:
     def __init__(self):
         self.brain = LocalBrain(list(T.TOOLS.values()))
@@ -173,11 +176,20 @@ class Agent:
         emit("approval_done", {"id": aid, "ok": ok})
         return ok
 
-    def run(self, text: str, emit):
+    def run(self, text: str, emit, build: bool = False):
         if not self.lock.acquire(blocking=False):
-            emit("final", {"text": "Hold on, I'm still on the last thing. Hit STOP if you want me to drop it."})
+            emit("final", {"text": BUSY_TEXT})
             return
         self.stop_flag.clear()
+        goal = builds.goal_from(text, force=build)
+        if goal:                                    # "let's build a to-do app" -> build mode, part 1: the plan
+            try:
+                self._plan_build(text, goal, emit)
+            except Exception as e:  # noqa: BLE001
+                emit("error", {"text": friendly_error(e)})
+            finally:
+                self.lock.release()
+            return
         final, system = "", ""
         t0 = time.perf_counter()
         first = {"at": None}
@@ -235,6 +247,176 @@ class Agent:
                 rec = {"user": text, "reply": final}
                 threading.Thread(target=lambda: _quiet(recall.add_turn, rec, journal.today()), daemon=True).start()
         except Exception as e:  # noqa: BLE001
+            emit("error", {"text": friendly_error(e)})
+        finally:
+            self.lock.release()
+
+    # ======================= build mode =======================
+    def _remember_turn(self, user_text: str, reply: str, system: str = "", trace=None) -> str:
+        """Keep a build turn in this chat's memory and the journal, like any other turn."""
+        self.brain.add_user(user_text)
+        self.brain.messages.append({"role": "assistant", "content": reply})
+        return journal.log_turn(self.session, user_text, system, trace or [], reply, mode="build")
+
+    def _plan_build(self, text: str, goal: str, emit):
+        """Part 1: turn the request into a short checklist in its own project folder."""
+        t0 = time.perf_counter()
+        who = user_name() or "the user"
+        emit("status", {"state": "thinking", "label": "planning the build"})
+        planner = LocalBrain([])                      # no tools: just write the plan
+        system_ = builds.PLAN_SYSTEM.format(who=who, os=system.os_label(), shell_name=system.shell_name())
+        planner.add_user(builds.PLAN_ASK.format(goal=goal))
+        plan = None
+        for attempt in range(2):
+            if self.stop_flag.is_set():
+                emit("final", {"text": "Stopped."})
+                return
+            turn = planner.step(system_)
+            plan = builds.parse_plan(turn.text)
+            if plan:
+                break
+            planner.add_user(builds.PLAN_RETRY)
+        if not plan:
+            reply = ("I couldn't turn that into a clear plan. Tell me in one line what it should do, "
+                     "like: build a to-do app where I can add, tick and delete tasks.")
+            emit("final", {"text": reply, "turn_id": self._remember_turn(text, reply)})
+            return
+        b = builds.create(goal, plan)
+        emit("build_plan", {"build": builds.public(b)})
+        n = len(b["steps"])
+        reply = (f"Here's the plan for {b['title']}: {n} steps, in its own folder. "
+                 f"Press Start building when it looks right.\n\n"
+                 f"Folder: `{b['folder']}`" + (f"  \nStack: {b['stack']}" if b.get("stack") else "") +
+                 "\n\n" + builds.plan_markdown(b))
+        tid = self._remember_turn(text, reply, system_, list(planner.turn_log))
+        emit("final", {"text": reply, "turn_id": tid, "build_id": b["id"],
+                       "timing": {"total_s": round(time.perf_counter() - t0, 2), "via": B.LAST_VIA.get("name", "")}})
+
+    def run_build(self, build_id: str, emit):
+        """Part 2: do the plan one step at a time, showing every file, command and result live.
+        Steps already done are skipped, so pressing the button again carries on where it stopped."""
+        if not self.lock.acquire(blocking=False):
+            emit("final", {"text": BUSY_TEXT})
+            return
+        self.stop_flag.clear()
+        t0 = time.perf_counter()
+        b = None
+        try:
+            b = builds.load(build_id)
+            if not b:
+                emit("error", {"text": "I can't find that build any more. Ask me to plan it again."})
+                return
+            Path(b["folder"]).mkdir(parents=True, exist_ok=True)
+            b["status"] = "building"
+            builds.save(b)
+            emit("build_plan", {"build": builds.public(b)})
+            who = user_name() or "the user"
+            system_ = builds.step_system(b, name(), who)
+            specs = builds.tool_specs()
+            trace: list = []
+            stopped = blocked = False
+            total = len(b["steps"])
+            for s in b["steps"]:
+                if s["status"] == "done":
+                    continue
+                if self.stop_flag.is_set():
+                    stopped = True
+                    break
+                n = s["n"]
+                s.update(status="doing", note="", activity=[])
+                builds.save(b)
+                emit("build_step", {"id": b["id"], "n": n, "status": "doing", "note": ""})
+                emit("status", {"state": "working", "label": f"step {n} of {total}"})
+                worker = LocalBrain(specs)            # a fresh, short conversation per step (fits a 4 GB GPU)
+                worker.add_user(builds.step_prompt(b, n))
+                summary, finished = "", False
+
+                def tok(piece, n=n):
+                    if piece is None:
+                        emit("build_say", {"id": b["id"], "n": n, "reset": True})
+                    else:
+                        emit("build_say", {"id": b["id"], "n": n, "text": piece})
+                for _ in range(builds.step_tool_limit()):
+                    if self.stop_flag.is_set():
+                        break
+                    turn = worker.step(system_, on_token=tok)
+                    if not turn.calls:
+                        summary, finished = turn.text.strip(), True
+                        break
+                    results = []
+                    for call in turn.calls:
+                        if self.stop_flag.is_set():
+                            results.append(Result(call, "Stopped by the user before this ran."))
+                            continue
+                        emit("tool", {"id": call.id, "name": call.name, "args": _short(call.args), "step": n,
+                                      "build": b["id"]})
+                        if builds.is_risky(b, call.name, call.args) and not self.auto_approve:
+                            if not self._ask_permission(call, emit):
+                                act = {"kind": "denied", "label": call.name.replace("_", " "), "detail": "you said no",
+                                       "ok": False}
+                                s["activity"].append(act)
+                                emit("tool_done", {"id": call.id, "ok": False, "preview": "Denied", "step": n,
+                                                   "activity": act})
+                                results.append(Result(call, "The user DENIED permission. Don't retry it; finish the "
+                                                            "step another way or reply BLOCKED: with why."))
+                                continue
+                        emit("status", {"state": "working", "label": f"step {n} of {total} · "
+                                                                     f"{call.name.replace('_', ' ')}"})
+                        out, act = builds.execute(b, call.name, call.args)
+                        s["activity"] = (s["activity"] + [act])[-30:]
+                        builds.save(b)
+                        emit("tool_done", {"id": call.id, "ok": act.get("ok", True), "preview": out[:1500], "step": n,
+                                           "activity": act})
+                        results.append(Result(call, out))
+                    worker.add_results(results)
+                trace.append({"step": n, "messages": list(worker.turn_log)})
+                if self.stop_flag.is_set():
+                    s["status"], s["note"] = "todo", "stopped before it finished"
+                    stopped = True
+                elif not finished:
+                    s["status"], s["note"] = "failed", "took too many tries; check it and press Continue"
+                    blocked = True
+                elif summary.upper().startswith("BLOCKED"):
+                    s["status"], s["note"] = "failed", summary.split(":", 1)[-1].strip()[:300] or "blocked"
+                    blocked = True
+                else:
+                    s["status"], s["note"] = "done", (summary.splitlines() or ["done"])[0][:300]
+                builds.save(b)
+                emit("build_step", {"id": b["id"], "n": n, "status": s["status"], "note": s["note"]})
+                if stopped or blocked:
+                    break
+            done = builds.done_count(b)
+            files = builds.project_files(b, 12)
+            if done == total:
+                b["status"] = "done"
+                reply = (f"{b['title']} is built: all {total} steps done.\n\n"
+                         f"Folder: `{b['folder']}`\n\nFiles: " + ", ".join(f"`{f}`" for f in files) +
+                         ("\n\nREADME.md says how to run it." if "README.md" in files else ""))
+            elif stopped:
+                b["status"] = "stopped"
+                reply = (f"Stopped after {done} of {total} steps. Press Continue on the plan to pick it up again."
+                         f"\n\nFolder: `{b['folder']}`")
+            else:
+                bad = next((x for x in b["steps"] if x["status"] == "failed"), None)
+                b["status"] = "stuck"
+                reply = (f"I got stuck on step {bad['n'] if bad else '?'} of {total}"
+                         + (f": {bad['note']}" if bad and bad.get("note") else ".") +
+                         f" Steps 1 to {done} are done.\n\nFix it or tell me what to change, then press Continue."
+                         f"\n\nFolder: `{b['folder']}`")
+            builds.save(b)
+            emit("build_plan", {"build": builds.public(b)})
+            tid = self._remember_turn(f"Build {b['title']} (build mode)", reply, system_, trace)
+            emit("final", {"text": reply, "turn_id": tid, "build_id": b["id"],
+                           "timing": {"total_s": round(time.perf_counter() - t0, 2),
+                                      "via": B.LAST_VIA.get("name", "")}})
+        except Exception as e:  # noqa: BLE001
+            if b:
+                for s in b["steps"]:
+                    if s["status"] == "doing":
+                        s["status"], s["note"] = "failed", "something broke here"
+                b["status"] = "stuck"
+                _quiet(builds.save, b)
+                emit("build_plan", {"build": builds.public(b)})
             emit("error", {"text": friendly_error(e)})
         finally:
             self.lock.release()
